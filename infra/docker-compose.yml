@@ -1,0 +1,74 @@
+name: papergraph
+
+services:
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN must be set}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - frontend_dist:/srv:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend-init:
+        condition: service_completed_successfully
+
+  frontend-init:
+    image: ${IMAGE_PREFIX:?IMAGE_PREFIX must be set}-frontend:${TAG:-latest}
+    pull_policy: always
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - "rm -rf /srv/* && cp -R /dist/. /srv/ && echo 'frontend assets synced'"
+    volumes:
+      - frontend_dist:/srv
+
+  backend:
+    image: ${IMAGE_PREFIX:?IMAGE_PREFIX must be set}-backend:${TAG:-latest}
+    pull_policy: always
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://papergraph:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@db:5432/papergraph
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-10080}
+      CORS_ORIGINS: https://${DOMAIN}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: papergraph
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: papergraph
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U papergraph -d papergraph"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
+  frontend_dist:

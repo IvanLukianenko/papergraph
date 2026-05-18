@@ -1,0 +1,50 @@
+# Local development + tests Postgres.
+#
+# Brings up a single Postgres 16 instance hosting both the dev DB
+# (`papergraph_dev`) and the test DB (`papergraph_test`). Host port is
+# 5433 so it does NOT collide with any other Postgres you may be running
+# on the default 5432.
+#
+# Credentials below are intentionally weak and committed to source —
+# THEY ARE FOR LOCAL DEV ONLY. Never use these in a deployed environment.
+# The deploy compose file (`docker-compose.yml`) reads `POSTGRES_PASSWORD`
+# from the environment instead.
+#
+# Usage:
+#   docker compose -f infra/docker-compose.dev.yml up -d
+#   pytest         # uses TEST_DATABASE_URL pointing at this instance
+#
+# Tear down (preserves the volume):
+#   docker compose -f infra/docker-compose.dev.yml down
+#
+# Wipe data:
+#   docker compose -f infra/docker-compose.dev.yml down -v
+
+name: papergraph-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      # DEV-ONLY credentials. See header.
+      POSTGRES_USER: papergraph
+      POSTGRES_PASSWORD: papergraph
+      POSTGRES_DB: papergraph_dev
+    ports:
+      - "5433:5432"  # host:container — 5433 to avoid colliding with another Postgres on 5432
+    volumes:
+      - papergraph-dev-data:/var/lib/postgresql/data
+      # Provision the test database alongside the dev database on first
+      # startup. `/docker-entrypoint-initdb.d/*.sql` is executed by the
+      # Postgres image only when the data dir is empty (i.e., first boot
+      # or after `down -v`).
+      - ./postgres-init/01-create-test-db.sql:/docker-entrypoint-initdb.d/01-create-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U papergraph -d papergraph_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  papergraph-dev-data:
