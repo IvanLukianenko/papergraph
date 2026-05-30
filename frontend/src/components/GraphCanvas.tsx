@@ -43,12 +43,36 @@ interface NodeMeta {
   citesInMax: number;
 }
 
-function paperToNode(p: CanvasPaper, meta: NodeMeta): RFNode {
+/** Shape we read off a node's `data` field to decide whether to spread. */
+interface PaperNodeDataLike {
+  paper: CanvasPaper;
+  citesIn?: number;
+  citesInMax?: number;
+  hovered?: boolean;
+  brushed?: boolean;
+  dimmed?: boolean;
+}
+
+interface HighlightState {
+  hovered: boolean;
+  brushed: boolean;
+  /** True iff a brush is active *somewhere* and this node falls outside it. */
+  dimmed: boolean;
+}
+
+function paperToNode(p: CanvasPaper, meta: NodeMeta, hl: HighlightState): RFNode {
   return {
     id: p.id,
     type: "paper",
     position: { x: p.x, y: p.y },
-    data: { paper: p, citesIn: meta.citesIn, citesInMax: meta.citesInMax },
+    data: {
+      paper: p,
+      citesIn: meta.citesIn,
+      citesInMax: meta.citesInMax,
+      hovered: hl.hovered,
+      brushed: hl.brushed,
+      dimmed: hl.dimmed,
+    },
   };
 }
 
@@ -102,6 +126,12 @@ interface Props {
   onNodeMoved?: (id: string, x: number, y: number) => void;
   onConnect?: (sourceId: string, targetId: string) => void;
   readOnly?: boolean;
+  /** Cross-component hover (e.g. from TimelineStrip). Null = nothing hovered. */
+  hoveredId?: string | null;
+  /** Multi-select set from the timeline brush. Empty = no brush active. */
+  brushedIds?: ReadonlySet<string>;
+  /** Notify parent when the user hovers a node on the canvas itself. */
+  onNodeHover?: (id: string | null) => void;
 }
 
 function Inner({
@@ -112,6 +142,9 @@ function Inner({
   onNodeMoved,
   onConnect,
   readOnly = false,
+  hoveredId = null,
+  brushedIds,
+  onNodeHover,
 }: Props) {
   // In-degree by `cites` edge — drives "fundamental paper" highlighting.
   const inDegrees = useMemo(() => {
@@ -135,8 +168,21 @@ function Inner({
     [inDegrees, citesInMax]
   );
 
+  const brushSize = brushedIds ? brushedIds.size : 0;
+  const hlFor = useCallback(
+    (id: string): HighlightState => {
+      const brushed = brushedIds ? brushedIds.has(id) : false;
+      return {
+        hovered: hoveredId != null && id === hoveredId,
+        brushed,
+        dimmed: brushSize > 0 && !brushed,
+      };
+    },
+    [hoveredId, brushedIds, brushSize]
+  );
+
   const [nodes, setNodes] = useState<RFNode[]>(() =>
-    papers.map((p) => paperToNode(p, metaFor(p.id)))
+    papers.map((p) => paperToNode(p, metaFor(p.id), hlFor(p.id)))
   );
   const [rfEdges, setRfEdges] = useState<RFEdge[]>(() => edges.map(edgeToRF));
 
@@ -147,12 +193,34 @@ function Inner({
       const existing = new Map(prev.map((n) => [n.id, n]));
       return papers.map((p) => {
         const meta = metaFor(p.id);
-        const data = { paper: p, citesIn: meta.citesIn, citesInMax: meta.citesInMax };
+        const hl = hlFor(p.id);
+        const data = {
+          paper: p,
+          citesIn: meta.citesIn,
+          citesInMax: meta.citesInMax,
+          hovered: hl.hovered,
+          brushed: hl.brushed,
+          dimmed: hl.dimmed,
+        };
         const old = existing.get(p.id);
-        return old ? { ...old, data } : paperToNode(p, meta);
+        if (!old) return paperToNode(p, meta, hl);
+        // Skip the spread when nothing visible changed so React Flow can
+        // bail out of the per-node render.
+        const od = old.data as unknown as PaperNodeDataLike;
+        if (
+          od.paper === p &&
+          od.citesIn === meta.citesIn &&
+          od.citesInMax === meta.citesInMax &&
+          od.hovered === hl.hovered &&
+          od.brushed === hl.brushed &&
+          od.dimmed === hl.dimmed
+        ) {
+          return old;
+        }
+        return { ...old, data };
       });
     });
-  }, [papers, metaFor]);
+  }, [papers, metaFor, hlFor]);
 
   useEffect(() => {
     // Preserve reference identity for unchanged edges so React Flow's per-edge
@@ -233,6 +301,8 @@ function Inner({
       onNodeClick={(_, n) => onSelect("paper", n.id)}
       onEdgeClick={(_, e) => onSelect("edge", e.id)}
       onPaneClick={() => onSelect(null, null)}
+      onNodeMouseEnter={onNodeHover ? (_, n) => onNodeHover(n.id) : undefined}
+      onNodeMouseLeave={onNodeHover ? () => onNodeHover(null) : undefined}
       nodesDraggable={!readOnly}
       nodesConnectable={!readOnly}
       elementsSelectable

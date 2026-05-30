@@ -13,6 +13,7 @@ import type {
   SyncEvent,
 } from "../lib/types";
 import { GraphCanvas as GraphFlowCanvas } from "../components/GraphCanvas";
+import { TimelineStrip } from "../components/TimelineStrip";
 import { AddPaperPanel } from "../components/AddPaperPanel";
 import { PaperInspector } from "../components/PaperInspector";
 import { EdgeInspector } from "../components/EdgeInspector";
@@ -43,6 +44,13 @@ export default function GraphCanvasPage({ graphId, graph, myRole }: Props) {
   const [selected, setSelected] = useState<{ kind: "paper" | "edge"; id: string } | null>(
     null
   );
+  // Cross-component highlight driven by the TimelineStrip:
+  // - `hoveredPaperId` is ephemeral and shared bidirectionally (timeline hover
+  //   highlights a canvas node; canvas hover highlights a timeline dot).
+  // - `brushedIds` is the multi-select set from a horizontal drag on the
+  //   timeline; empty set means no brush is active.
+  const [hoveredPaperId, setHoveredPaperId] = useState<string | null>(null);
+  const [brushedIds, setBrushedIds] = useState<Set<string>>(() => new Set());
   const [scratchpadEvent, setScratchpadEvent] = useState<{
     actor_id: string;
     content: string;
@@ -202,19 +210,36 @@ export default function GraphCanvasPage({ graphId, graph, myRole }: Props) {
 
   return (
     <div className="h-full flex">
-      <div className="flex-1 min-w-0 relative">
-        <GraphFlowCanvas
+      <div className="flex-1 min-w-0 relative flex flex-col">
+        <TimelineStrip
           papers={papers}
-          edges={edges}
-          selectedId={selected?.id ?? null}
-          onSelect={(kind, id) => {
-            setSelected(kind && id ? { kind, id } : null);
+          selectedId={selected?.kind === "paper" ? selected.id : null}
+          hoveredId={hoveredPaperId}
+          brushedIds={brushedIds}
+          onHover={setHoveredPaperId}
+          onSelect={(id) => {
+            setSelected({ kind: "paper", id });
             clearPaperParam();
           }}
-          onNodeMoved={canEdit ? onNodeMoved : undefined}
-          onConnect={canEdit ? onConnect : undefined}
-          readOnly={!canEdit}
+          onBrush={setBrushedIds}
         />
+        <div className="flex-1 min-h-0 relative">
+          <GraphFlowCanvas
+            papers={papers}
+            edges={edges}
+            selectedId={selected?.id ?? null}
+            onSelect={(kind, id) => {
+              setSelected(kind && id ? { kind, id } : null);
+              clearPaperParam();
+            }}
+            onNodeMoved={canEdit ? onNodeMoved : undefined}
+            onConnect={canEdit ? onConnect : undefined}
+            readOnly={!canEdit}
+            hoveredId={hoveredPaperId}
+            brushedIds={brushedIds}
+            onNodeHover={setHoveredPaperId}
+          />
+        </div>
       </div>
       <aside className="w-80 shrink-0 border-l border-slate-200 bg-slate-50 overflow-y-auto p-3 space-y-3">
         <ScratchpadPanel

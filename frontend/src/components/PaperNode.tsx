@@ -10,6 +10,12 @@ export interface PaperNodeData {
   citesIn?: number;
   /** Max incoming `cites` count across the graph (for relative scaling). */
   citesInMax?: number;
+  /** Hover state mirrored from the timeline strip. */
+  hovered?: boolean;
+  /** Inside the timeline brush selection. */
+  brushed?: boolean;
+  /** A brush is active and this paper is outside it. */
+  dimmed?: boolean;
   [key: string]: unknown;
 }
 
@@ -31,13 +37,19 @@ export function PaperNode({ data, selected }: NodeProps) {
     "--prominence": prominence.toFixed(2),
   };
 
+  const classes = [
+    "react-flow__node-paper",
+    selected ? "selected" : "",
+    isFundamental ? "fundamental" : "",
+    d.hovered ? "tl-hovered" : "",
+    d.brushed ? "tl-brushed" : "",
+    d.dimmed ? "tl-dimmed" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <div
-      className={`react-flow__node-paper ${selected ? "selected" : ""} ${
-        isFundamental ? "fundamental" : ""
-      }`}
-      style={style}
-    >
+    <div className={classes} style={style}>
       <Handle type="target" position={Position.Top} />
       <div className="flex items-start justify-between gap-1.5">
         <div className="font-medium text-[12px] leading-snug line-clamp-3 flex-1 min-w-0">
